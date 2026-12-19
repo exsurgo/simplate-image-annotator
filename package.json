@@ -1,5 +1,5 @@
 {
-  "name": "image-annotator",
+  "name": "simplate-image-annotator",
   "private": true,
   "version": "0.0.0",
   "description": "Draw numbered regions on a photo and attach an edit note to each one.",
@@ -12,9 +12,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tabler/icons-react": "^3.60.0",
     "konva": "^10.14.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-zoom-pan-pinch": "^4.4.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

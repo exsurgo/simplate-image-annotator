@@ -107,12 +107,12 @@ export function createAnnotationStage(
     })
     mediaLayer.add(mediaImageNode)
 
-    const strokeColor = '#f4f4f5'
-    const handleStrokeColor = '#1a1a1a'
-    const closeTargetColor = '#3ddc84'
-    const midpointFillColor = 'rgba(244, 244, 245, 0.72)'
-    const shapeFillColor = 'rgba(244, 244, 245, 0.04)'
-    const shapeFillSelectedColor = 'rgba(244, 244, 245, 0.12)'
+    const strokeColor = '#fff'
+    const handleStrokeColor = '#161616'
+    const closeTargetColor = '#1AC455'
+    const midpointFillColor = 'rgba(255, 255, 255, 0.72)'
+    const shapeFillColor = 'rgba(255, 255, 255, 0.02)'
+    const shapeFillSelectedColor = 'rgba(255, 255, 255, 0.08)'
     const shadowColor = 'rgba(0, 0, 0, 0.45)'
     const brushShadowColor = 'rgba(0, 0, 0, 0.35)'
 
@@ -232,7 +232,7 @@ export function createAnnotationStage(
             text: String(annotation.number),
             fontSize: 13,
             fontStyle: 'bold',
-            fontFamily: 'system-ui, sans-serif',
+            fontFamily: 'Montserrat, Arial, Verdana',
             fill: strokeColor,
             align: 'center',
             verticalAlign: 'middle',

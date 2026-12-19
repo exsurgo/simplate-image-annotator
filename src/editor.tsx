@@ -1,4 +1,22 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+    IconArrowBackUp,
+    IconArrowForwardUp,
+    IconArrowUp,
+    IconBrush,
+    IconChevronDown,
+    IconCircle,
+    IconHandStop,
+    IconPalette,
+    IconPlus,
+    IconPointer,
+    IconPolygon,
+    IconResize,
+    IconSquare,
+    IconTrash,
+    IconVersions,
+    IconX,
+} from '@tabler/icons-react'
 import type { Annotation, Bounds, ColorizeValues, Geometry, HistoryState, Tool } from './annotator/types.ts'
 import { DEFAULT_COLORIZE_VALUES } from './annotator/types.ts'
 import {
@@ -16,30 +34,24 @@ import { createFilterStage, type FilterController } from './annotator/filters.ts
 import { ZoomPan, type ZoomTransform } from './zoom-pan.tsx'
 
 const DEMO_IMAGE = '/demo.jpg'
-
-const TOOLS: { id: Tool; label: string; title: string }[] = [
-    { id: 'select', label: 'Select', title: 'Select and move (V)' },
-    { id: 'pan', label: 'Pan', title: 'Pan (H, or hold Space)' },
-    { id: 'rect', label: 'Rect', title: 'Rectangle (R)' },
-    { id: 'circle', label: 'Circle', title: 'Circle (C)' },
-    { id: 'polygon', label: 'Polygon', title: 'Polygon (P). Click points, then Enter or the first point.' },
-    { id: 'brush', label: 'Brush', title: 'Brush (B)' },
-]
+const HOLD_DELAY_MS = 240
 
 const BRUSH_SIZES = [
-    { size: 12, label: 'S' },
-    { size: 24, label: 'M' },
-    { size: 40, label: 'L' },
-]
-
-const CHANNELS = [
-    { key: 'brightness', label: 'Brightness', min: -100, max: 100 },
-    { key: 'contrast', label: 'Contrast', min: -100, max: 100 },
-    { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
-    { key: 'hue', label: 'Hue', min: -180, max: 180 },
-    { key: 'temperature', label: 'Temperature', min: -100, max: 100 },
-    { key: 'blur', label: 'Blur', min: 0, max: 40 },
+    { size: 40, dot: 14, label: 'Large brush' },
+    { size: 24, dot: 10, label: 'Medium brush' },
+    { size: 12, dot: 6, label: 'Small brush' },
 ] as const
+
+type ColorizeChannel = 'brightness' | 'contrast' | 'saturation' | 'hue' | 'temperature' | 'blur'
+
+const CHANNELS: { key: ColorizeChannel; label: string; min: number; max: number; format: (value: number) => string }[] = [
+    { key: 'brightness', label: 'Brightness', min: -100, max: 100, format: signed },
+    { key: 'contrast', label: 'Contrast', min: -100, max: 100, format: signed },
+    { key: 'saturation', label: 'Saturation', min: -100, max: 100, format: signed },
+    { key: 'hue', label: 'Hue', min: -180, max: 180, format: value => `${value > 0 ? '+' : ''}${value}°` },
+    { key: 'temperature', label: 'Temperature', min: -100, max: 100, format: signed },
+    { key: 'blur', label: 'Blur', min: 0, max: 40, format: value => `${value}px` },
+]
 
 /** Full-screen editor: draw numbered regions, note what should change, preview the request. */
 export function Editor() {
@@ -66,6 +78,9 @@ export function Editor() {
     const [overallPrompt, setOverallPrompt] = useState('')
     const [requestText, setRequestText] = useState<string | undefined>(undefined)
     const [copied, setCopied] = useState(false)
+    const [attachOpen, setAttachOpen] = useState(false)
+    const [resolution, setResolution] = useState<'1K' | '2K'>('1K')
+    const [saveMode, setSaveMode] = useState<'Save New' | 'Replace Existing'>('Save New')
 
     const annotations = history.present
     const effectiveTool: Tool = spaceDown ? 'pan' : tool
@@ -322,11 +337,13 @@ export function Editor() {
         }
     }, [])
 
-    function previewRequest(event: { preventDefault: () => void }) {
-        event.preventDefault()
+    function previewRequest() {
+        if (!overallPrompt.trim()) return
         const payload = {
             image: 'demo.jpg',
             prompt: overallPrompt,
+            resolution,
+            save: saveMode === 'Save New' ? 'new' : 'replace',
             regions: annotations.map(item => ({
                 number: item.number,
                 prompt: item.prompt,
@@ -353,14 +370,6 @@ export function Editor() {
 
     return (
         <div className="app">
-            <header className="topbar">
-                <div>
-                    <strong>Image Annotator</strong>
-                    <span className="hint">Draw a region, then describe what should change there.</span>
-                </div>
-                <span className="hint">Scroll to zoom · Space pans · Enter closes a polygon</span>
-            </header>
-
             <div className="canvas">
                 <ZoomPan
                     panEnabled={effectiveTool === 'pan'}
@@ -377,65 +386,26 @@ export function Editor() {
                     </div>
                 </ZoomPan>
 
-                <div className="toolbar">
-                    {TOOLS.map(item => (
-                        <button
-                            key={item.id}
-                            type="button"
-                            className={effectiveTool === item.id ? 'active' : undefined}
-                            title={item.title}
-                            onClick={() => setTool(item.id)}
-                        >
-                            {item.label}
-                        </button>
-                    ))}
-                    {effectiveTool === 'brush' &&
-                        BRUSH_SIZES.map(item => (
-                            <button
-                                key={item.size}
-                                type="button"
-                                className={brushSize === item.size ? 'active' : undefined}
-                                title={`${item.size}px brush`}
-                                onClick={() => setBrushSize(item.size)}
-                            >
-                                {item.label}
-                            </button>
-                        ))}
-                    <span className="sep" />
-                    {filtersAvailable && (
-                        <button
-                            type="button"
-                            className={colorizeOpen ? 'active' : undefined}
-                            onClick={() => setColorizeOpen(open => !open)}
-                        >
-                            Filters
-                        </button>
-                    )}
-                    <button type="button" disabled={history.past.length === 0} onClick={undo} title="Undo (Cmd/Ctrl+Z)">
-                        Undo
-                    </button>
-                    <button
-                        type="button"
-                        disabled={history.future.length === 0}
-                        onClick={redo}
-                        title="Redo (Cmd/Ctrl+Shift+Z)"
-                    >
-                        Redo
-                    </button>
-                    <button type="button" disabled={!selectedId} onClick={() => selectedId && removeRegion(selectedId)}>
-                        Delete
-                    </button>
-                    <button
-                        type="button"
-                        disabled={annotations.length === 0}
-                        onClick={() => {
-                            commit([])
-                            setSelectedId(null)
-                        }}
-                    >
-                        Clear
-                    </button>
-                </div>
+                <Toolbar
+                    tool={effectiveTool}
+                    brushSize={brushSize}
+                    colorizeOpen={colorizeOpen}
+                    filtersAvailable={filtersAvailable}
+                    canUndo={history.past.length > 0}
+                    canRedo={history.future.length > 0}
+                    hasSelection={!!selectedId}
+                    hasAnnotations={annotations.length > 0}
+                    onToolChange={setTool}
+                    onBrushSizeChange={setBrushSize}
+                    onToggleColorize={() => setColorizeOpen(open => !open)}
+                    onUndo={undo}
+                    onRedo={redo}
+                    onDeleteSelected={() => selectedId && removeRegion(selectedId)}
+                    onClearAll={() => {
+                        commit([])
+                        setSelectedId(null)
+                    }}
+                />
 
                 {transformed.width > 0 &&
                     annotations
@@ -466,62 +436,340 @@ export function Editor() {
             {colorizeOpen && filtersAvailable && <FilterBar values={colorize} onChange={setColorize} />}
 
             <footer className="dock">
-                {annotations.length > 0 && (
-                    <div className="chips">
-                        {annotations.map(item => (
-                            <button
-                                key={item.id}
-                                type="button"
-                                className={item.id === selectedId ? 'chip selected' : 'chip'}
-                                style={{ borderColor: item.color }}
-                                onClick={() => setSelectedId(item.id)}
-                            >
-                                <span className="num" style={{ background: item.color }}>
-                                    {item.number}
-                                </span>
-                                <span className={item.prompt ? undefined : 'muted'}>
-                                    {item.prompt || `Region ${item.number}`}
-                                </span>
-                                <span
-                                    className="x"
-                                    onClick={event => {
-                                        event.stopPropagation()
-                                        removeRegion(item.id)
-                                    }}
+                <div className="dock-inner">
+                    {annotations.length > 0 && (
+                        <div className="chips">
+                            {annotations.map(item => (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    className={item.id === selectedId ? 'chip selected' : 'chip'}
+                                    style={item.id === selectedId ? { borderColor: item.color } : undefined}
+                                    onClick={() => setSelectedId(item.id)}
                                 >
-                                    ×
-                                </span>
-                            </button>
-                        ))}
-                    </div>
-                )}
-                <form className="prompt-row" onSubmit={previewRequest}>
-                    <input
-                        value={overallPrompt}
-                        placeholder="Describe the whole edit"
-                        onChange={event => setOverallPrompt(event.target.value)}
-                    />
-                    <button type="submit">Preview request</button>
-                </form>
-                {requestText && (
-                    <div className="request">
-                        <div className="request-bar">
-                            <span>This demo does not call a model. This is the request the regions would send.</span>
-                            <button type="button" onClick={() => void copyRequest()}>
-                                {copied ? 'Copied' : 'Copy'}
+                                    <span className="num" style={{ background: item.color }}>
+                                        {item.number}
+                                    </span>
+                                    <span className={item.prompt ? 'chip-label' : 'chip-label muted'}>
+                                        {item.prompt || `Region ${item.number}`}
+                                    </span>
+                                    <span
+                                        className="chip-x"
+                                        title="Remove annotation"
+                                        onClick={event => {
+                                            event.stopPropagation()
+                                            removeRegion(item.id)
+                                        }}
+                                    >
+                                        <IconX size={14} stroke={1.8} />
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    <form
+                        className="composer"
+                        onSubmit={event => {
+                            event.preventDefault()
+                            previewRequest()
+                        }}
+                        onMouseDown={event => {
+                            const target = event.target as HTMLElement
+                            if (target.closest('button, a, input, textarea, select, label')) return
+                            event.currentTarget.querySelector('textarea')?.focus()
+                        }}
+                    >
+                        <textarea
+                            value={overallPrompt}
+                            placeholder="Describe your edits"
+                            rows={2}
+                            onChange={event => setOverallPrompt(event.target.value)}
+                            onKeyDown={event => {
+                                if (event.key === 'Enter' && !event.shiftKey) {
+                                    event.preventDefault()
+                                    previewRequest()
+                                }
+                            }}
+                        />
+                        <div className="composer-toolbar">
+                            <div className="composer-start">
+                                <div className="composer-attach">
+                                    <button
+                                        type="button"
+                                        className="attach-btn"
+                                        title="Attach"
+                                        aria-label="Attach"
+                                        onClick={() => setAttachOpen(open => !open)}
+                                    >
+                                        <IconPlus size={18} stroke={1.8} />
+                                    </button>
+                                    {attachOpen && (
+                                        <div className="attach-pop">
+                                            This demo uses one castle photo. Extra reference images are not attached.
+                                        </div>
+                                    )}
+                                </div>
+                                <OptionMenu
+                                    icon={<IconResize size={16} stroke={1.8} />}
+                                    label={resolution}
+                                    options={['1K', '2K']}
+                                    onSelect={value => setResolution(value as '1K' | '2K')}
+                                />
+                                <OptionMenu
+                                    icon={<IconVersions size={16} stroke={1.8} />}
+                                    label={saveMode}
+                                    options={['Save New', 'Replace Existing']}
+                                    onSelect={value => setSaveMode(value as 'Save New' | 'Replace Existing')}
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                className="send"
+                                title="Submit"
+                                aria-label="Submit"
+                                disabled={!overallPrompt.trim()}
+                            >
+                                <IconArrowUp size={20} stroke={1.8} />
                             </button>
                         </div>
-                        <pre>{requestText}</pre>
-                    </div>
-                )}
-                <p className="credit">
-                    Demo photo from{' '}
-                    <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noreferrer">
-                        Pixabay
-                    </a>{' '}
-                    (tama66-castle).
-                </p>
+                    </form>
+                    {requestText && (
+                        <div className="request">
+                            <div className="request-bar">
+                                <span>Edit request</span>
+                                <button type="button" className="text-btn" onClick={() => void copyRequest()}>
+                                    {copied ? 'Copied' : 'Copy'}
+                                </button>
+                            </div>
+                            <pre>{requestText}</pre>
+                        </div>
+                    )}
+                    <p className="credit">
+                        Demo photo from{' '}
+                        <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noreferrer">
+                            Pixabay
+                        </a>{' '}
+                        (tama66-castle).
+                    </p>
+                </div>
             </footer>
+        </div>
+    )
+}
+
+function Toolbar({
+    tool,
+    brushSize,
+    colorizeOpen,
+    filtersAvailable,
+    canUndo,
+    canRedo,
+    hasSelection,
+    hasAnnotations,
+    onToolChange,
+    onBrushSizeChange,
+    onToggleColorize,
+    onUndo,
+    onRedo,
+    onDeleteSelected,
+    onClearAll,
+}: {
+    tool: Tool
+    brushSize: number
+    colorizeOpen: boolean
+    filtersAvailable: boolean
+    canUndo: boolean
+    canRedo: boolean
+    hasSelection: boolean
+    hasAnnotations: boolean
+    onToolChange: (tool: Tool) => void
+    onBrushSizeChange: (size: number) => void
+    onToggleColorize: () => void
+    onUndo: () => void
+    onRedo: () => void
+    onDeleteSelected: () => void
+    onClearAll: () => void
+}) {
+    return (
+        <div className="toolbar">
+            <div className="toolbar-pill">
+                <ToolButton active={tool === 'select'} title="Select & Move" onClick={() => onToolChange('select')}>
+                    <IconPointer size={18} stroke={1.7} />
+                </ToolButton>
+                <ToolButton active={tool === 'pan'} title="Pan" onClick={() => onToolChange('pan')}>
+                    <IconHandStop size={18} stroke={1.7} />
+                </ToolButton>
+                <ToolButton active={tool === 'rect'} title="Draw Rectangle" onClick={() => onToolChange('rect')}>
+                    <IconSquare size={18} stroke={1.7} />
+                </ToolButton>
+                <ToolButton active={tool === 'circle'} title="Draw Circle" onClick={() => onToolChange('circle')}>
+                    <IconCircle size={18} stroke={1.7} />
+                </ToolButton>
+                <ToolButton
+                    active={tool === 'polygon'}
+                    title="Draw Polygon — click points, click start or double-click to close"
+                    onClick={() => onToolChange('polygon')}
+                >
+                    <IconPolygon size={18} stroke={1.7} />
+                </ToolButton>
+                <BrushButton
+                    active={tool === 'brush'}
+                    brushSize={brushSize}
+                    onSelectTool={() => onToolChange('brush')}
+                    onSelectSize={onBrushSizeChange}
+                />
+
+                {filtersAvailable && (
+                    <>
+                        <span className="toolbar-divider" />
+                        <ToolButton active={colorizeOpen} title="Colorize & Filters" onClick={onToggleColorize}>
+                            <IconPalette size={18} stroke={1.7} />
+                        </ToolButton>
+                    </>
+                )}
+
+                <span className="toolbar-divider" />
+
+                <ToolButton title="Undo" disabled={!canUndo} onClick={onUndo}>
+                    <IconArrowBackUp size={18} stroke={1.7} />
+                </ToolButton>
+                <ToolButton title="Redo" disabled={!canRedo} onClick={onRedo}>
+                    <IconArrowForwardUp size={18} stroke={1.7} />
+                </ToolButton>
+
+                {hasSelection && (
+                    <>
+                        <span className="toolbar-divider" />
+                        <ToolButton title="Delete Selected" danger onClick={onDeleteSelected}>
+                            <IconTrash size={18} stroke={1.7} />
+                        </ToolButton>
+                    </>
+                )}
+
+                {hasAnnotations && (
+                    <button type="button" className="clear-btn" onClick={onClearAll}>
+                        Clear
+                    </button>
+                )}
+            </div>
+        </div>
+    )
+}
+
+function ToolButton({
+    active,
+    title,
+    disabled,
+    danger,
+    onClick,
+    children,
+}: {
+    active?: boolean
+    title: string
+    disabled?: boolean
+    danger?: boolean
+    onClick: () => void
+    children: ReactNode
+}) {
+    return (
+        <span className={`tool-slot${active ? ' active' : ''}`}>
+            <button
+                type="button"
+                className={`tool-btn${active ? ' active' : ''}${danger ? ' danger' : ''}`}
+                title={title}
+                aria-label={title}
+                disabled={disabled}
+                onClick={onClick}
+            >
+                {children}
+            </button>
+        </span>
+    )
+}
+
+function BrushButton({
+    active,
+    brushSize,
+    onSelectTool,
+    onSelectSize,
+}: {
+    active: boolean
+    brushSize: number
+    onSelectTool: () => void
+    onSelectSize: (size: number) => void
+}) {
+    const [open, setOpen] = useState(false)
+    const heldRef = useRef(false)
+    const timerRef = useRef<number | undefined>(undefined)
+
+    function clearHold() {
+        if (timerRef.current) window.clearTimeout(timerRef.current)
+        timerRef.current = undefined
+    }
+
+    function startHold() {
+        heldRef.current = false
+        clearHold()
+        timerRef.current = window.setTimeout(() => {
+            heldRef.current = true
+            onSelectTool()
+            setOpen(true)
+        }, HOLD_DELAY_MS)
+    }
+
+    return (
+        <div className="brush-wrap">
+            <span className={`tool-slot${active ? ' active' : ''}`}>
+                <button
+                    type="button"
+                    className={`tool-btn${active ? ' active' : ''}`}
+                    title="Brush — click & hold for sizes"
+                    aria-label="Brush — click & hold for sizes"
+                    onMouseDown={startHold}
+                    onMouseUp={clearHold}
+                    onMouseLeave={clearHold}
+                    onTouchStart={startHold}
+                    onTouchEnd={clearHold}
+                    onContextMenu={event => {
+                        event.preventDefault()
+                        onSelectTool()
+                        setOpen(value => !value)
+                    }}
+                    onClick={event => {
+                        event.stopPropagation()
+                        if (heldRef.current) {
+                            heldRef.current = false
+                            return
+                        }
+                        setOpen(false)
+                        onSelectTool()
+                    }}
+                >
+                    <IconBrush size={18} stroke={1.7} />
+                </button>
+            </span>
+            {open && (
+                <div className="brush-menu">
+                    {BRUSH_SIZES.map(option => (
+                        <button
+                            key={option.size}
+                            type="button"
+                            className="brush-option"
+                            onClick={() => {
+                                onSelectSize(option.size)
+                                onSelectTool()
+                                setOpen(false)
+                            }}
+                        >
+                            <span
+                                className="brush-dot"
+                                style={{ width: option.dot, height: option.dot, opacity: brushSize === option.size ? 1 : 0.55 }}
+                            />
+                            {option.label}
+                        </button>
+                    ))}
+                </div>
+            )}
         </div>
     )
 }
@@ -550,15 +798,12 @@ function RegionPrompt({
 
     const box = getAnnotationPixelBox(annotation, bounds)
     const width = Math.min(280, Math.max(180, stageSize.width - 16))
-    let top = box.y + box.height + 8
-    if (top + 36 > stageSize.height - 8) top = Math.max(8, box.y - 40)
-    let left = box.x
-    if (left + width > stageSize.width - 8) left = Math.max(8, stageSize.width - 8 - width)
+    const place = placeBelow(box, stageSize, width, 40)
 
     return (
         <div
             className="region-prompt"
-            style={{ left, top, width, borderColor: annotation.color }}
+            style={{ left: place.left, top: place.top, width, borderColor: annotation.color }}
             onPointerDown={event => event.stopPropagation()}
         >
             <span className="num" style={{ background: annotation.color }}>
@@ -567,7 +812,7 @@ function RegionPrompt({
             <input
                 ref={inputRef}
                 value={annotation.prompt}
-                placeholder="Describe this area"
+                placeholder="Describe edit for this area..."
                 onChange={event => onChange(annotation.id, event.target.value)}
                 onBlur={onCommit}
                 onKeyDown={event => {
@@ -581,8 +826,14 @@ function RegionPrompt({
                     }
                 }}
             />
-            <button type="button" title="Remove" onMouseDown={event => event.preventDefault()} onClick={() => onDelete(annotation.id)}>
-                ×
+            <button
+                type="button"
+                className="icon-btn"
+                title="Remove"
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => onDelete(annotation.id)}
+            >
+                <IconX size={14} stroke={1.8} />
             </button>
         </div>
     )
@@ -600,15 +851,12 @@ function PromptPill({
     onSelect: (id: string) => void
 }) {
     const box = getAnnotationPixelBox(annotation, bounds)
-    let top = box.y + box.height + 8
-    if (top + 28 > stageSize.height - 8) top = Math.max(8, box.y - 28)
-    let left = box.x
-    if (left + 180 > stageSize.width - 8) left = Math.max(8, stageSize.width - 188)
+    const place = placeBelow(box, stageSize, 240, 28)
     return (
         <button
             type="button"
             className="prompt-pill"
-            style={{ left, top }}
+            style={{ left: place.left, top: place.top }}
             onClick={() => onSelect(annotation.id)}
         >
             {annotation.prompt}
@@ -617,6 +865,9 @@ function PromptPill({
 }
 
 function FilterBar({ values, onChange }: { values: ColorizeValues; onChange: (next: ColorizeValues) => void }) {
+    const [channelKey, setChannelKey] = useState<ColorizeChannel>('brightness')
+    const channel = CHANNELS.find(item => item.key === channelKey) ?? CHANNELS[0]
+    const currentValue = values[channel.key]
     const changed =
         values.brightness !== 0 ||
         values.contrast !== 0 ||
@@ -630,51 +881,118 @@ function FilterBar({ values, onChange }: { values: ColorizeValues; onChange: (ne
 
     return (
         <div className="filters">
-            {CHANNELS.map(channel => (
-                <label key={channel.key}>
-                    <span>
-                        {channel.label} {values[channel.key]}
-                    </span>
-                    <input
-                        type="range"
-                        min={channel.min}
-                        max={channel.max}
-                        step={1}
-                        value={values[channel.key]}
-                        onChange={event => onChange({ ...values, [channel.key]: Number(event.target.value) })}
-                    />
-                </label>
-            ))}
-            <div className="filter-actions">
+            <div className="filter-slider">
+                <input
+                    type="range"
+                    min={channel.min}
+                    max={channel.max}
+                    step={1}
+                    value={currentValue}
+                    aria-label={channel.label}
+                    onChange={event => onChange({ ...values, [channel.key]: Number(event.target.value) })}
+                />
+                <span className="filter-readout">{channel.format(currentValue)}</span>
+                {changed && (
+                    <button type="button" className="text-btn" onClick={() => onChange({ ...DEFAULT_COLORIZE_VALUES })}>
+                        Reset
+                    </button>
+                )}
+            </div>
+            <div className="filter-channels">
+                <div className="seg-group">
+                    {CHANNELS.map(item => (
+                        <button
+                            key={item.key}
+                            type="button"
+                            className={item.key === channel.key ? 'seg active' : 'seg'}
+                            onClick={() => setChannelKey(item.key)}
+                        >
+                            {item.label}
+                        </button>
+                    ))}
+                </div>
                 <button
                     type="button"
-                    className={vibrant ? 'active' : undefined}
+                    className={vibrant ? 'filter-chip active' : 'filter-chip'}
                     onClick={() => onChange({ ...DEFAULT_COLORIZE_VALUES, contrast: 15, saturation: 40 })}
                 >
                     Vibrant
                 </button>
                 <button
                     type="button"
-                    className={values.grayscale ? 'active' : undefined}
+                    className={values.grayscale ? 'filter-chip active' : 'filter-chip'}
                     onClick={() => onChange({ ...values, grayscale: !values.grayscale, sepia: false })}
                 >
                     Grayscale
                 </button>
                 <button
                     type="button"
-                    className={values.sepia ? 'active' : undefined}
+                    className={values.sepia ? 'filter-chip active' : 'filter-chip'}
                     onClick={() => onChange({ ...values, sepia: !values.sepia, grayscale: false })}
                 >
                     Sepia
                 </button>
-                {changed && (
-                    <button type="button" onClick={() => onChange({ ...DEFAULT_COLORIZE_VALUES })}>
-                        Reset
-                    </button>
-                )}
             </div>
         </div>
     )
+}
+
+function placeBelow(
+    box: { x: number; y: number; width: number; height: number },
+    stageSize: { width: number; height: number },
+    width: number,
+    height: number,
+) {
+    let top = box.y + box.height + 10
+    if (top + height > stageSize.height - 8) top = Math.max(8, box.y - height - 10)
+    let left = box.x
+    if (left + width > stageSize.width - 8) left = Math.max(8, stageSize.width - width - 8)
+    if (left < 8) left = 8
+    return { left, top }
+}
+
+function OptionMenu({
+    icon,
+    label,
+    options,
+    onSelect,
+}: {
+    icon: ReactNode
+    label: string
+    options: string[]
+    onSelect: (value: string) => void
+}) {
+    const [open, setOpen] = useState(false)
+    return (
+        <div className="composer-attach">
+            <button type="button" className="option-pill" onClick={() => setOpen(value => !value)}>
+                {icon}
+                {label}
+                <IconChevronDown size={14} stroke={1.8} className="chevron" />
+            </button>
+            {open && (
+                <div className="option-menu">
+                    {options.map(option => (
+                        <button
+                            key={option}
+                            type="button"
+                            className="brush-option"
+                            onClick={() => {
+                                onSelect(option)
+                                setOpen(false)
+                            }}
+                        >
+                            {option}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    )
+}
+
+function signed(value: number) {
+    return value > 0 ? `+${value}` : String(value)
 }
 
 function toolFromKey(key: string): Tool | undefined {
